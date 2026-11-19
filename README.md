@@ -139,6 +139,8 @@ LOG_NAME="myapp_debug.log"    # fetch_log.sh で使うログファイル名
 | `--archive` | App Store 用 `.ipa` をアーカイブ & エクスポート |
 | `--build-check[=Debug,Release]` | インストールなしのビルド検査（デフォルト: Release） |
 
+ビルド (`--build-check` / `-n` / `-i` / `--sim` / `--archive`) はすべて `-allowProvisioningUpdates` を付けて `xcodebuild` を呼ぶ。自動署名のプロジェクトで iCloud や Push などの機能を entitlements に足しても、Xcode を開かずにプロビジョニングプロファイルが作り直される。Xcode に Apple ID でサインインしておく必要がある。
+
 実機へのインストール手順:
 ```zsh
 # 接続デバイスを確認

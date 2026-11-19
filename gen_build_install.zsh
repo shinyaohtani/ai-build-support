@@ -101,14 +101,17 @@ run_xcode_gen() {
 
 # Run xcodebuild with verbosity-filtered output.
 # Captures exit code correctly even with set -e.
+# -allowProvisioningUpdates: 自動署名のとき、iCloud や Push などの機能を足したら
+# プロビジョニングプロファイルを作り直させる (Xcode を開かずに済む)。
+# 手動署名 (macOS の Developer ID) では何もしない。
 run_xcode_build() {
   if [[ "$VERBOSITY" == "verbose" ]]; then
-    xcodebuild "$@"
+    xcodebuild -allowProvisioningUpdates "$@"
     return
   fi
   local _log _rc=0
   _log=$(mktemp)
-  xcodebuild "$@" > "$_log" 2>&1 || _rc=$?
+  xcodebuild -allowProvisioningUpdates "$@" > "$_log" 2>&1 || _rc=$?
   if [[ "$VERBOSITY" == "normal" ]]; then
     grep -E '(: warning:|: error:|\*\* BUILD )' "$_log" || true
   else  # quiet: warnings/errors to stderr
