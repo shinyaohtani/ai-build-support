@@ -15,11 +15,14 @@ set -euo pipefail
 #   BUNDLE_ID=""    — iOS: "com.aabce.xxx" / macOS: leave empty
 #   NOTARY_PROFILE=""  — macOS release signing profile; empty disables --release
 #   RELEASE_DIR="release"
+#   EXTRA_MAC_SCHEMES=()  — macOS schemes in the same project that --build-check also
+#                           builds (destination platform=macOS), e.g. (MyAppMac)
 # ======================================================================
 
 BUNDLE_ID=""
 NOTARY_PROFILE=""
 RELEASE_DIR="release"
+EXTRA_MAC_SCHEMES=()
 
 CONFIG_FILE="${PWD}/.build_config"
 if [[ -f "$CONFIG_FILE" ]]; then
@@ -394,6 +397,23 @@ case "$1" in
         echo "==> $BC_CFG: BUILD FAILED" >&2
         BC_FAILED=1
       fi
+
+      for BC_MAC in "${EXTRA_MAC_SCHEMES[@]}"; do
+        log_info "==> Build check: $BC_MAC ($BC_CFG, macOS) ..."
+        set +e
+        run_xcode_build -project "$PROJECT" -scheme "$BC_MAC" \
+          -configuration "$BC_CFG" \
+          -destination "platform=macOS" \
+          build
+        BC_RC=$?
+        set -e
+        if [[ $BC_RC -eq 0 ]]; then
+          log_info "==> $BC_MAC $BC_CFG: BUILD SUCCEEDED"
+        else
+          echo "==> $BC_MAC $BC_CFG: BUILD FAILED" >&2
+          BC_FAILED=1
+        fi
+      done
     done
 
     if [[ $BC_FAILED -ne 0 ]]; then

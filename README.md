@@ -93,6 +93,7 @@ BUNDLE_ID="com.aabce.myapp"   # 必須: iOS のとき空でない値を設定
 LOG_NAME="myapp_debug.log"    # fetch_log.sh で使うログファイル名
 # DEVICE_NAME="iPhone 16 2024"  # 省略時のデフォルト
 # BACKUP_ROOT="backups"          # 省略時のデフォルト
+# EXTRA_MAC_SCHEMES=(MyAppMac)   # 同じプロジェクトのmacOSのスキーム。--build-check がmacOS向けにもビルドする
 ```
 
 ### macOS アプリの場合
