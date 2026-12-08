@@ -115,7 +115,7 @@ run_xcode_gen() {
   run_generator xcodegen generate
   if [[ -f Podfile ]]; then
     log_info "==> pod install"
-    run_generator pod install
+    run_generator env LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
   fi
 }
 
