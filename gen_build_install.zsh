@@ -461,7 +461,8 @@ case "$1" in
 
     log_info "==> Booting Simulator '$SIM_NAME' ..."
     xcrun simctl boot "$SIM_NAME" 2>/dev/null || true
-    open -a Simulator
+    # Xcode 27 では Simulator.app が DeviceHub.app に置き換わった
+    open -a Simulator 2>/dev/null || open -a "$(xcode-select -p)/../Applications/DeviceHub.app" || true
 
     log_info "==> Installing $APP_PATH"
     xcrun simctl install "$SIM_NAME" "$APP_PATH"
