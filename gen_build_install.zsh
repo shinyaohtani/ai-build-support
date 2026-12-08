@@ -51,6 +51,13 @@ fi
 CONFIG="${CONFIG:-Release}"
 PROJECT="${SCHEME}.xcodeproj"
 
+# CocoaPods を使うプロジェクト (Podfile がある) は workspace をビルドする。
+if [[ -f Podfile ]]; then
+  CONTAINER_ARGS=(-workspace "${SCHEME}.xcworkspace")
+else
+  CONTAINER_ARGS=(-project "$PROJECT")
+fi
+
 [[ -n "$BUNDLE_ID" ]] && PLATFORM="ios" || PLATFORM="macos"
 
 # ------------------------------------------------------------------
@@ -85,21 +92,31 @@ log_info() {
   [[ "$VERBOSITY" != "quiet" ]] && print -- "$*" || true
 }
 
-# Run xcodegen; in normal/quiet mode suppress informational output.
+# Run a generator command; in normal/quiet mode suppress informational output.
 # On failure, always show full output regardless of verbosity.
-run_xcode_gen() {
+run_generator() {
   if [[ "$VERBOSITY" == "verbose" ]]; then
-    xcodegen generate
+    "$@"
     return
   fi
   local _log _rc=0
   _log=$(mktemp)
-  xcodegen generate > "$_log" 2>&1 || _rc=$?
+  "$@" > "$_log" 2>&1 || _rc=$?
   if [[ $_rc -ne 0 ]]; then
     cat "$_log" >&2
   fi
   rm -f "$_log"
   return $_rc
+}
+
+# xcodegen は project を作り直して CocoaPods の組み込みを消すため、
+# Podfile があれば直後に必ず pod install する。
+run_xcode_gen() {
+  run_generator xcodegen generate
+  if [[ -f Podfile ]]; then
+    log_info "==> pod install"
+    run_generator env LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
+  fi
 }
 
 # Run xcodebuild with verbosity-filtered output.
@@ -175,7 +192,7 @@ EOF
 # ------------------------------------------------------------------
 list_devices() {
   echo "Connected iOS devices:"
-  xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
+  xcodebuild "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
     -destination 'platform=iOS' -showdestinations 2>/dev/null \
     | grep 'platform:iOS,' | grep -v Simulator | grep -v placeholder \
     | sed 's/.*{ /  /' | sed 's/ }$//'
@@ -184,7 +201,7 @@ list_devices() {
 resolve_device_id() {
   local name="$1"
   local id
-  id=$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
+  id=$(xcodebuild "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
        -destination 'platform=iOS' -showdestinations 2>/dev/null \
      | grep 'platform:iOS,' | grep -v Simulator | grep -v placeholder \
      | grep "name:${name}" | head -1 \
@@ -237,7 +254,7 @@ archive_for_app_store() {
 PLIST
 
   log_info "==> Archiving $SCHEME (Release) for iOS ..."
-  run_xcode_build -project "$PROJECT" -scheme "$SCHEME" \
+  run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
     -configuration Release \
     -destination 'generic/platform=iOS' \
     -archivePath "$archive_path" \
@@ -286,14 +303,14 @@ release_macos() {
   run_xcode_gen
 
   if [[ -z "$version" ]]; then
-    version="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" \
+    version="$(xcodebuild "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
       -configuration "$CONFIG" -showBuildSettings 2>/dev/null \
       | grep -m1 ' MARKETING_VERSION' | awk '{print $3}')"
   fi
   log_info "==> Release version: $version"
 
   log_info "==> Building $SCHEME ($CONFIG) with Developer ID signing ..."
-  run_xcode_build -project "$PROJECT" -scheme "$SCHEME" \
+  run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
     -configuration "$CONFIG" \
     CODE_SIGN_IDENTITY="Developer ID Application" \
     CODE_SIGN_STYLE=Manual \
@@ -301,7 +318,7 @@ release_macos() {
     build
 
   local app_path
-  app_path="$(resolve_app_path -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG")/$SCHEME.app"
+  app_path="$(resolve_app_path "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" -configuration "$CONFIG")/$SCHEME.app"
 
   log_info "==> Verifying signature ..."
   codesign -dv --verbose=2 "$app_path" 2>&1 | grep -E '(Authority|TeamIdentifier|Identifier)' || true
@@ -385,7 +402,7 @@ case "$1" in
 
       log_info "==> Build check: $SCHEME ($BC_CFG) ..."
       set +e
-      run_xcode_build -project "$PROJECT" -scheme "$SCHEME" \
+      run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
         -configuration "$BC_CFG" \
         "${BC_DEST_ARGS[@]}" \
         build
@@ -401,7 +418,7 @@ case "$1" in
       for BC_MAC in "${EXTRA_MAC_SCHEMES[@]}"; do
         log_info "==> Build check: $BC_MAC ($BC_CFG, macOS) ..."
         set +e
-        run_xcode_build -project "$PROJECT" -scheme "$BC_MAC" \
+        run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$BC_MAC" \
           -configuration "$BC_CFG" \
           -destination "platform=macOS" \
           build
@@ -433,18 +450,19 @@ case "$1" in
     run_xcode_gen
 
     log_info "==> Building $SCHEME (Debug) for Simulator '$SIM_NAME' ..."
-    run_xcode_build -project "$PROJECT" -scheme "$SCHEME" \
+    run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
       -configuration Debug \
       -destination "platform=iOS Simulator,name=$SIM_NAME" \
       build
 
     APP_PATH="$(resolve_app_path \
-      -project "$PROJECT" -scheme "$SCHEME" \
+      "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
       -configuration Debug -destination "platform=iOS Simulator,name=$SIM_NAME")/$SCHEME.app"
 
     log_info "==> Booting Simulator '$SIM_NAME' ..."
     xcrun simctl boot "$SIM_NAME" 2>/dev/null || true
-    open -a Simulator
+    # Xcode 27 では Simulator.app が DeviceHub.app に置き換わった
+    open -a Simulator 2>/dev/null || open -a "$(xcode-select -p)/../Applications/DeviceHub.app" || true
 
     log_info "==> Installing $APP_PATH"
     xcrun simctl install "$SIM_NAME" "$APP_PATH"
@@ -495,12 +513,12 @@ case "$1" in
     run_xcode_gen
 
     log_info "==> Building $SCHEME ($CONFIG) ..."
-    run_xcode_build -project "$PROJECT" -scheme "$SCHEME" \
+    run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
       -configuration "$CONFIG" \
       build
 
     APP_PATH="$(resolve_app_path \
-      -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG")/$SCHEME.app"
+      "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" -configuration "$CONFIG")/$SCHEME.app"
 
     log_info "==> Installing $APP_PATH to /Applications ..."
     rm -rf "/Applications/$SCHEME.app"
@@ -534,13 +552,13 @@ esac
 log_info "==> Target device: $DEVICE_ID"
 
 log_info "==> Building $SCHEME ($CONFIG) ..."
-run_xcode_build -project "$PROJECT" -scheme "$SCHEME" \
+run_xcode_build "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
   -configuration "$CONFIG" \
   -destination "id=$DEVICE_ID" \
   build
 
 APP_PATH="$(resolve_app_path \
-  -project "$PROJECT" -scheme "$SCHEME" \
+  "${CONTAINER_ARGS[@]}" -scheme "$SCHEME" \
   -configuration "$CONFIG" -destination "id=$DEVICE_ID")/$SCHEME.app"
 
 log_info "==> Installing $APP_PATH"

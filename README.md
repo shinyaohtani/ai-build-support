@@ -182,6 +182,14 @@ macOS アプリのインストール:
 
 ---
 
+### 4-5. CocoaPods を使うプロジェクト
+
+プロジェクトルートに `Podfile` があると、`gen_build_install.zsh` は `xcodegen generate` の直後に `pod install` を実行し、`<SCHEME>.xcworkspace` をビルドする。追加の設定は要らない。
+
+CocoaPods の Run Script は User Script Sandboxing の下で失敗するため、`project.yml` で `ENABLE_USER_SCRIPT_SANDBOXING: NO` に上書きすること。
+
+---
+
 ## 5. `fetch_log.sh` — ログ取得・ファイル操作
 
 **必ずプロジェクトルートから呼ぶ。** `.build_config` に `BUNDLE_ID` と `LOG_NAME` が必要。
